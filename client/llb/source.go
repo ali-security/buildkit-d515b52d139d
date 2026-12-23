@@ -256,6 +256,12 @@ func Git(url, ref string, opts ...GitOption) State {
 		url = remote.Remote
 	}
 
+	if r, subdir, ok := strings.Cut(ref, ":"); ok {
+		subdir = path.Join("/", subdir)
+		subdir = strings.TrimPrefix(subdir, "/")
+		ref = r + ":" + subdir
+	}
+
 	var id string
 	if err != nil {
 		// If we can't parse the URL, just use the full URL as the ID. The git

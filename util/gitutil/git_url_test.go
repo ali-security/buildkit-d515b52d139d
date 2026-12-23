@@ -105,6 +105,43 @@ func TestParseURL(t *testing.T) {
 			},
 		},
 		{
+			url: "http://github.com/moby/buildkit#v1.0.0:../../escape",
+			result: GitURL{
+				Scheme:   HTTPProtocol,
+				Host:     "github.com",
+				Path:     "/moby/buildkit",
+				Fragment: &GitURLFragment{Ref: "v1.0.0", Subdir: "escape"},
+			},
+		},
+		{
+			url: "http://github.com/moby/buildkit#v1.0.0:dir/../../escape/",
+			result: GitURL{
+				Scheme:   HTTPProtocol,
+				Host:     "github.com",
+				Path:     "/moby/buildkit",
+				Fragment: &GitURLFragment{Ref: "v1.0.0", Subdir: "escape"},
+			},
+		},
+		{
+			url: "http://github.com/moby/buildkit#v1.0.0:/absolute/path",
+			result: GitURL{
+				Scheme:   HTTPProtocol,
+				Host:     "github.com",
+				Path:     "/moby/buildkit",
+				Fragment: &GitURLFragment{Ref: "v1.0.0", Subdir: "absolute/path"},
+			},
+		},
+		{
+			url: "git@github.com:moby/buildkit.git#v1.0.0:../",
+			result: GitURL{
+				Scheme:   SSHProtocol,
+				Host:     "github.com",
+				Path:     "moby/buildkit.git",
+				Fragment: &GitURLFragment{Ref: "v1.0.0"},
+				User:     url.User("git"),
+			},
+		},
+		{
 			url: "nonstandarduser@example.com:/srv/repos/weird/project.git",
 			result: GitURL{
 				Scheme: SSHProtocol,
