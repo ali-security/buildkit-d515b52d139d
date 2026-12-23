@@ -2,8 +2,10 @@ package http
 
 import (
 	"context"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/containerd/containerd/content/local"
@@ -185,6 +187,90 @@ func TestHTTPDefaultName(t *testing.T) {
 
 	ref.Release(context.TODO())
 	ref = nil
+}
+
+func TestHTTPFilenameTraversal(t *testing.T) {
+	t.Parallel()
+	ctx := context.TODO()
+
+	hs, err := newHTTPSource(t)
+	require.NoError(t, err)
+
+	resp := httpserver.Response{
+		Etag:    identity.NewID(),
+		Content: []byte("content1"),
+	}
+	server := httpserver.NewTestServer(map[string]httpserver.Response{
+		"/foo": resp,
+	})
+	defer server.Close()
+
+	id := &HTTPIdentifier{URL: server.URL + "/foo", Filename: "../../../../escape"}
+
+	h, err := hs.Resolve(ctx, id, nil, nil)
+	require.NoError(t, err)
+
+	_, _, _, _, err = h.CacheKey(ctx, nil, 0)
+	require.NoError(t, err)
+
+	ref, err := h.Snapshot(ctx, nil)
+	require.NoError(t, err)
+	defer func() {
+		if ref != nil {
+			ref.Release(context.TODO())
+			ref = nil
+		}
+	}()
+
+	// the file must be written inside the snapshot, not outside of it
+	dt, err := readFile(ctx, ref, "escape")
+	require.NoError(t, err)
+	require.Equal(t, dt, []byte("content1"))
+
+	ref.Release(context.TODO())
+	ref = nil
+}
+
+func TestGetFileNameTraversal(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name               string
+		url                string
+		filename           string
+		contentDisposition string
+	}{
+		{name: "manual_parent", url: "http://example.com/foo", filename: "../../../escape"},
+		{name: "manual_windows_parent", url: "http://example.com/foo", filename: "..\\..\\..\\escape"},
+		{name: "manual_dot_dot", url: "http://example.com/foo", filename: ".."},
+		{name: "manual_absolute", url: "http://example.com/foo", filename: "/etc/escape"},
+		{name: "content_disposition_dot_dot", url: "http://example.com/foo", contentDisposition: `attachment; filename=".."`},
+		{name: "url_dot_dot", url: "http://example.com/%2e%2e"},
+		{name: "url_windows_parent", url: "http://example.com/a%5c..%5c..%5cescape"},
+	}
+
+	root := t.TempDir()
+	for _, tc := range tests {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var resp *http.Response
+			if tc.contentDisposition != "" {
+				resp = &http.Response{Header: http.Header{}}
+				resp.Header.Set("Content-Disposition", tc.contentDisposition)
+			}
+			name := getFileName(tc.url, tc.filename, resp)
+			require.NotEmpty(t, name)
+			require.Equal(t, filepath.Base(name), name, "file name %q must be a single path component", name)
+
+			rel, err := filepath.Rel(root, filepath.Join(root, name))
+			require.NoError(t, err)
+			require.NotEqual(t, ".", rel, "file name %q resolves to the destination directory", name)
+			require.NotEqual(t, "..", rel, "file name %q escapes the destination directory", name)
+			require.False(t, strings.HasPrefix(rel, ".."+string(filepath.Separator)), "file name %q escapes the destination directory", name)
+		})
+	}
 }
 
 func TestHTTPInvalidURL(t *testing.T) {
